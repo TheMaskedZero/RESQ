@@ -218,7 +218,7 @@ dataApi.post("/compare", async (req, res) => {
 
         const results = [];
 
-        // Calculate the p-value for each variable
+        // Calculate the p-value and delta for each variable
         for (const variable of variablesToTest) {
             const baseRows = baselineData.filter(
                 d => d.variable.toLowerCase() === variable.variableName.toLowerCase() && d.Value !== ""
@@ -228,6 +228,8 @@ dataApi.post("/compare", async (req, res) => {
             );
 
             let pValue: number | null = null;
+            let delta = "—";
+            let direction: "up" | "down" | "neutral" = "neutral";
 
             if (variable.variableType === "quantitative") {
                 const baseValues = baseRows.map(d => Number(d.Value)).filter(v => !isNaN(v));
@@ -235,24 +237,67 @@ dataApi.post("/compare", async (req, res) => {
 
                 if (baseValues.length < 2 || anomValues.length < 2) continue;
                 pValue = tTest(baseValues, anomValues);
+
+                // Quantitative Delta (Baseline Mean → Anomaly Mean)
+                const mean1 = baseValues.reduce((a, b) => a + b, 0) / baseValues.length;
+                const mean2 = anomValues.reduce((a, b) => a + b, 0) / anomValues.length;
+                const diff = mean2 - mean1;
+                const sign = diff > 0 ? "+" : "";
+
+                delta = `${mean1.toFixed(1)} → ${mean2.toFixed(1)} (${sign}${diff.toFixed(1)})`;
+                direction = diff > 0 ? "up" : diff < 0 ? "down" : "neutral";
+
             } else if (variable.variableType === "categorical" || variable.variableType === "categorical_binary") {
                 const baseValues = baseRows.map(d => d.Value.trim());
                 const anomValues = anomRows.map(d => d.Value.trim());
 
                 if (baseValues.length < 2 || anomValues.length < 2) continue;
                 pValue = chiSquareTest(baseValues, anomValues);
+
+                // Categorical Delta (biggest percentage-point shift)
+                const baseCounts: Record<string, number> = {};
+                const anomCounts: Record<string, number> = {};
+                for (const val of baseValues) baseCounts[val] = (baseCounts[val] || 0) + 1;
+                for (const val of anomValues) anomCounts[val] = (anomCounts[val] || 0) + 1;
+
+                const categories = Array.from(new Set([...baseValues, ...anomValues]));
+                let maxShift = 0;
+                let topCategory = "";
+                let topBasePct = 0;
+                let topAnomPct = 0;
+
+                for (const cat of categories) {
+                    const basePct = ((baseCounts[cat] || 0) / baseValues.length) * 100;
+                    const anomPct = ((anomCounts[cat] || 0) / anomValues.length) * 100;
+                    const shift = anomPct - basePct;
+
+                    if (Math.abs(shift) > Math.abs(maxShift)) {
+                        maxShift = shift;
+                        topCategory = cat;
+                        topBasePct = basePct;
+                        topAnomPct = anomPct;
+                    }
+                }
+
+                if (topCategory) {
+                    const sign = maxShift > 0 ? "+" : "";
+                    delta = `${topCategory}: ${topBasePct.toFixed(0)}% → ${topAnomPct.toFixed(0)}% (${sign}${maxShift.toFixed(1)} pp)`;
+                    direction = maxShift > 0 ? "up" : maxShift < 0 ? "down" : "neutral";
+                }
             }
 
             if (pValue !== null && !isNaN(pValue)) {
                 results.push({
                     variable: variable.label,
                     variableName: variable.variableName,
-                    pValue: pValue
+                    pValue: pValue,
+                    delta: delta,
+                    direction: direction
                 });
             }
         }
 
-        // 5. Sort by lowest p-value so the biggest anomalies jump to the top!
+        // Sort by lowest p-value so the biggest anomalies jump to the top!
         results.sort((a, b) => a.pValue - b.pValue);
         
         return res.json(results);

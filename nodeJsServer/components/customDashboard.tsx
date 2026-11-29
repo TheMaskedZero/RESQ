@@ -14,18 +14,7 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, ReferenceArea, Responsive
 
 export function CustomDashboard() {
   // The layout state
-  const [layout, setLayout] = useState<any[]>([
-    { 
-      i: "chart-1", x: 0, y: 0, w: 2, h: 6,
-      categoryName: "pc", 
-      chartSettings: { label: "Age", type: "number", variableName: "age", variableType: "quantitative", aggregationType: "median" } 
-    },
-    { 
-      i: "chart-2", x: 2, y: 0, w: 2, h: 6, 
-      categoryName: "pc", 
-      chartSettings: { label: "Gender", type: "stacked_bargraph", variableName: "gender", variableType: "categorical", aggregationType: "percentage" } 
-    }
-  ]);
+  const [layout, setLayout] = useState<any[]>([]);
 
   const [country, setCountry] = useState<string>("");
   const [site, setSite] = useState<string>("");
@@ -33,7 +22,13 @@ export function CustomDashboard() {
 
   const [chartToAdd, setChartToAdd] = useState<string>("");
 
-  const [dashboardFilters, setDashboardFilters] = useState({});
+  //const [dashboardFilters, setDashboardFilters] = useState({});
+  const getCurrentFilters = () => {
+  const newFilters: any = {};
+  if (country) newFilters.country = country;
+  if (country && site) newFilters.site = site;
+  return newFilters;
+  };
 
   const countryOptionsList = Object.keys(tempCoutriesWithSites).map(tCWS => ({ value: tCWS, label: tCWS }));
   const siteOptionsList = (Object.keys(tempCoutriesWithSites) as (keyof typeof tempCoutriesWithSites)[]).reduce((acc, current) => {
@@ -51,13 +46,13 @@ export function CustomDashboard() {
       setSite(newSite);
   };
 
-  const handleApplyFilters = () => {
+  /*const handleApplyFilters = () => {
     let newFilters: any = {};
     if (country) newFilters.country = country;
     if (country && site) newFilters.site = site;
     
     setDashboardFilters(newFilters);
-  };
+  };*/
 
   const handleLayoutChange = (newLayout: any) => {
     // Merge the new X/Y/W/H coordinates from the library 
@@ -110,13 +105,14 @@ export function CustomDashboard() {
       y: Infinity, 
       w: 2, h: 6,
       categoryName: selectedChartData.categoryName,
-      chartSettings: selectedChartData.chartSettings
+      chartSettings: selectedChartData.chartSettings,
+      filters: getCurrentFilters()
     };
 
     setLayout([...layout, newBox]);
   };
 
-  const handleCompare = (baseline: [string, string], anomaly: [string, string]) => {
+  const handleCompare = (baseline: [string, string], anomaly: [string, string], boxFilters: any) => {
     const newId = `comparison-${Date.now()}`;
     
     const newBox = {
@@ -126,13 +122,14 @@ export function CustomDashboard() {
       w: 2, h: 6,
       isComparison: true, // A flag so we know this isn't a standard chart
       baseline: baseline,
-      anomaly: anomaly
+      anomaly: anomaly,
+      filters: boxFilters || {}
     };
 
     setLayout([...layout, newBox]);
   };
 
-  const handleAddChartByLabel = (variableName: string) => {
+  const handleAddChartByLabel = (variableName: string, boxFilters: any) => {
   // Finds the matching chart and its parent section in SECTIONS
   let foundCategory = "";
   let foundChartSettings = null;
@@ -157,6 +154,7 @@ export function CustomDashboard() {
     h: 6,
     categoryName: foundCategory,
     chartSettings: foundChartSettings,
+    filters: boxFilters || {}
   };
 
   setLayout(prev => [...prev, newChartBox]);
@@ -193,13 +191,6 @@ export function CustomDashboard() {
               options={siteOptions} 
             />
           </div>
-
-          <button
-            onClick={handleApplyFilters}
-            className="rounded bg-gray-800 px-4 py-2 text-sm font-bold text-white hover:bg-gray-700 transition-colors"
-          >
-            Apply Filters
-          </button>
         </div>
 
         <div className="flex items-center gap-2 border-l pl-4 ml-4 border-gray-300">
@@ -242,17 +233,22 @@ export function CustomDashboard() {
             handle: ".drag-handle"
           }}
         >
-          {/* 
-            Instead of typing out every box manually, we MAP over the layout list.
-            Now, every time you add a new item to 'layout', a new box appears!
-          */}
-          {layout.map((item) => (
+          {layout.map((item) => {
+            const locationLabel = [item.filters?.country, item.filters?.site]
+              .filter(Boolean)
+              .join(" / ");
+            return(
             <div key={item.i} className="flex flex-col h-full overflow-hidden rounded border bg-blue-50 shadow-sm">
               <div className="drag-handle flex items-center justify-between cursor-move bg-blue-200 p-2 text-sm font-semibold">
                 <span className="truncate pr-2">
                   {item.isComparison
                     ? `Compare: ${item.baseline[0]}–${item.baseline[1]} vs ${item.anomaly[0]}–${item.anomaly[1]}`
                     : item.chartSettings?.label || `Box ID: ${item.i}`}
+                    {locationLabel && (
+                    <span className="ml-2 rounded bg-blue-300/70 px-1.5 py-0.5 text-xs font-normal text-blue-900">
+                      {locationLabel}
+                    </span>
+                  )}
                 </span>
 
                 <button
@@ -266,29 +262,28 @@ export function CustomDashboard() {
 
               <div className="flex-1 p-4 overflow-hidden" onMouseDown={(e) => e.stopPropagation()}>
                 {item.isComparison ? (
-                  
                   <ComparisonTable 
                     baseline={item.baseline} 
                     anomaly={item.anomaly} 
-                    filters={dashboardFilters}
-                    onVariableClick={handleAddChartByLabel}
+                    filters={item.filters || {}}
+                    onVariableClick={(variableName) => handleAddChartByLabel(variableName, item.filters)}
                   />
-
                 ) :
                 item.chartSettings ? (
                   <BrushingChart 
                     categoryName={item.categoryName} 
                     chartSettings={item.chartSettings}
-                    filters={dashboardFilters}
+                    filters={item.filters || {}}
 
-                    onCompare={handleCompare}
+                    onCompare={(baseline, anomaly) => handleCompare(baseline, anomaly, item.filters)}
                   />
                 ) : (
                   <p>Content for {item.i} goes here...</p>
                 )}
               </div>
             </div>
-          ))}
+            );
+          })}
         </GridLayout>
       </div>
     </div>
@@ -316,6 +311,8 @@ export function BrushingChart({ categoryName, chartSettings, filters, onCompare 
   const COLORS = ["#8884d8", "#ff7300", "#10b981", "#f02e2e", "#f59e0b", "#3b82f6", "#ec4899"];
   const [seriesKeys, setSeriesKeys] = useState<string[]>([]);
 
+  const [showCountry, setShowCountry] = useState(false);
+
   useEffect(() => {
     const fetchData = async () => {
       setIsLoading(true);
@@ -338,20 +335,20 @@ export function BrushingChart({ categoryName, chartSettings, filters, onCompare 
         if (response.ok) {
         const jsonResponse = await response.json();
 
-        const hospitalDatasets = filters?.site
+        const hospitalDatasets = filters?.site && !showCountry
           ? jsonResponse.datasets.filter((dt: any) => dt.label?.includes("Hospital"))
           : [];
 
         const targetDatasets = hospitalDatasets.length > 0 ? hospitalDatasets : jsonResponse.datasets;
 
         // Clean up labels: "Country: Celestria - ischemic" -> "ischemic"
-        /*const cleanLabel = (rawLabel: string | undefined, idx: number) => {
+        const cleanLabel = (rawLabel: string | undefined, idx: number) => {
           if (!rawLabel) return `Series ${idx + 1}`;
           const parts = rawLabel.split(" - ");
           return parts.length > 1 ? parts[parts.length - 1] : rawLabel;
-        };*/
+        };
 
-        const keys = targetDatasets.map((dt: any, idx: number) => dt.label || `Series ${idx + 1}`);
+        const keys = targetDatasets.map((dt: any, idx: number) => showCountry ? (dt.label || `Series ${idx + 1}`) : cleanLabel(dt.label, idx));
         setSeriesKeys(keys);
 
         const allRows = jsonResponse.labels.map((label: string, index: number) => {
@@ -399,7 +396,7 @@ export function BrushingChart({ categoryName, chartSettings, filters, onCompare 
     if (chartSettings?.variableName) {
       fetchData();
     }
-  }, [categoryName, chartSettings, filters]);
+  }, [categoryName, chartSettings, filters, showCountry]);
 
   interface ChartEvent {
     activeLabel?: string;
@@ -453,6 +450,38 @@ export function BrushingChart({ categoryName, chartSettings, filters, onCompare 
     setBaseline(null);
     setAnomaly(null);
   };
+  
+  const renderLegend = ({ payload }: any) => {
+  if (!payload) return null;
+
+    return (
+      <div className="flex flex-wrap justify-center gap-x-4 gap-y-1 pt-2 text-xs">
+        {payload.map((entry: any) => {
+          const isFaded = Boolean(filters?.site) && entry.value.includes("Country");
+          const parts = entry.value.split(" - ");
+          const shortName = parts.length > 1 ? parts[parts.length - 1] : entry.value;
+          const displayLabel =
+            isFaded && parts.length > 1 ? `${shortName} (Country)` : shortName;
+
+          return (
+            <div
+              key={entry.value}
+              className="flex items-center gap-1.5"
+              style={{ opacity: isFaded ? 0.55 : 1 }}
+            >
+              <span
+                className={`inline-block w-4 border-t-2 ${isFaded ? "border-dashed" : ""}`}
+                style={{ borderColor: entry.color }}
+              />
+              <span style={{ color: entry.color }} className="font-medium">
+                {displayLabel}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
 
   return (
     // userSelect: 'none' prevents accidental text highlighting while dragging
@@ -462,17 +491,32 @@ export function BrushingChart({ categoryName, chartSettings, filters, onCompare 
         {chartSettings?.label || "Loading..."}
         </h3>
 
+        
+
         {/* Step-by-step instructions badge */}
-        {baseline && !anomaly && (
-          <span className="text-xs font-bold bg-blue-100 text-blue-800 px-2 py-1 rounded animate-pulse">
-            Baseline set! Brush a second range to compare.
-          </span>
-        )}
-        {(baseline || anomaly) && (
-          <button onClick={handleResetBrush} className="text-xs text-red-500 hover:underline font-semibold">
-            Reset Brush
-          </button>
-        )}
+        <div className="flex items-center gap-3">
+          {baseline && !anomaly && (
+            <span className="text-xs font-bold bg-blue-100 text-blue-800 px-2 py-1 rounded animate-pulse">
+              Baseline set! Brush a second range to compare.
+            </span>
+          )}
+          {filters?.site && (
+            <label className="flex items-center gap-1.5 text-xs font-medium text-gray-600 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={showCountry}
+                onChange={(e) => setShowCountry(e.target.checked)}
+                className="rounded border-gray-300 text-blue-600 cursor-pointer"
+              />
+              Show Country
+            </label>
+          )}
+          {(baseline || anomaly) && (
+            <button onClick={handleResetBrush} className="text-xs text-red-500 hover:underline font-semibold">
+              Reset Brush
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="flex-1 w-full min-h-0 relative">
@@ -501,18 +545,29 @@ export function BrushingChart({ categoryName, chartSettings, filters, onCompare 
                 }
                 wrapperStyle={{ zIndex: 50 }}
               />
-              <Legend />
-              {seriesKeys.map((key, index) => (
-                <Line
-                  key={key}
-                  type="monotone"
-                  dataKey={key}
-                  stroke={COLORS[index % COLORS.length]}
-                  strokeWidth={2}
-                  dot={{ r: 3 }}
-                  connectNulls={false}
-                />
-              ))}
+              <Legend content={renderLegend} />
+              {seriesKeys.map((key, index) => {
+                const isCountryKey = key.includes("Country");
+                const isFaded = Boolean(filters?.site) && isCountryKey;
+
+                const sameGroupKeys = seriesKeys.filter((k) => k.includes("Country") === isCountryKey);
+                const colorIndex = sameGroupKeys.indexOf(key);
+                const color = COLORS[colorIndex % COLORS.length];
+                
+                return(
+                  <Line
+                    key={key}
+                    type="monotone"
+                    dataKey={key}
+                    stroke={color}
+                    strokeOpacity={isFaded ? 0.4 : 1}
+                    strokeDasharray={isFaded ? "5 5" : undefined}
+                    strokeWidth={isFaded ? 1.5 : 2}
+                    dot={isFaded ? { r: 2, fillOpacity: 0.4, strokeOpacity: 0.4 } : { r: 3 }}
+                    connectNulls={false}
+                  />
+                );
+              })}
               
               {/* Active Drag Box (Gray) */}
               {refAreaLeft && refAreaRight && (
@@ -624,7 +679,8 @@ export function ComparisonTable({ baseline, anomaly, filters, onVariableClick }:
           <thead className="bg-gray-100 sticky top-0">
             <tr>
               <th className="p-2 border-b">Variable</th>
-              <th className="p-2 border-b">P-Value</th>
+              <th className="p-2" border-b>Change (Delta)</th>
+              <th className="p-2 border-b whitespace-nowrap">P-Value</th>
             </tr>
           </thead>
           <tbody>
@@ -637,6 +693,19 @@ export function ComparisonTable({ baseline, anomaly, filters, onVariableClick }:
               >
                 <td className="p-2 font-medium text-blue-700 hover:underline">
                   {row.variable}
+                </td>
+                <td className="px-3 py-2 text-xs font-medium whitespace-nowrap">
+                  <span
+                    className={
+                      row.direction === "up"
+                        ? "text-emerald-600"
+                        : row.direction === "down"
+                        ? "text-rose-600"
+                        : "text-gray-500"
+                    }
+                  >
+                    {row.delta || "—"}
+                  </span>
                 </td>
                 <td className={`p-2 font-bold ${row.pValue < 0.05 ? 'text-green-600' : 'text-gray-500'}`}>
                   {row.pValue.toFixed(3)}
