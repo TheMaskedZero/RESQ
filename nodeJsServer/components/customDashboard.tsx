@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import GridLayout from "react-grid-layout";
 //import { ChartClient } from "@/components/chart-client";
 //import { WebSocketContext } from '@/components/contexts/WebSocketContext';
@@ -13,8 +13,23 @@ import "react-resizable/css/styles.css";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, ReferenceArea, ResponsiveContainer, Tooltip, Legend } from 'recharts';
 
 export function CustomDashboard() {
-  // The layout state
   const [layout, setLayout] = useState<any[]>([]);
+  const gridContainerRef = useRef<HTMLDivElement>(null);
+  const [gridWidth, setGridWidth] = useState<number>(1200);
+
+  useEffect(() => {
+  const el = gridContainerRef.current;
+  if (!el) return;
+
+  const observer = new ResizeObserver((entries) => {
+    for (const entry of entries) {
+      setGridWidth(entry.contentRect.width);
+    }
+  });
+
+  observer.observe(el);
+  return () => observer.disconnect();
+  }, []);
 
   const [country, setCountry] = useState<string>("");
   const [site, setSite] = useState<string>("");
@@ -129,7 +144,7 @@ export function CustomDashboard() {
     setLayout([...layout, newBox]);
   };
 
-  const handleAddChartByLabel = (variableName: string, boxFilters: any) => {
+  const handleAddChartByLabel = (variableName: string, boxFilters: any, baseline?: [string, string], anomaly?: [string, string]) => {
   // Finds the matching chart and its parent section in SECTIONS
   let foundCategory = "";
   let foundChartSettings = null;
@@ -154,7 +169,9 @@ export function CustomDashboard() {
     h: 6,
     categoryName: foundCategory,
     chartSettings: foundChartSettings,
-    filters: boxFilters || {}
+    filters: boxFilters || {},
+    initialBaseline: baseline ?? null,
+    initialAnomaly: anomaly ?? null,
   };
 
   setLayout(prev => [...prev, newChartBox]);
@@ -195,7 +212,7 @@ export function CustomDashboard() {
 
         <div className="flex items-center gap-2 border-l pl-4 ml-4 border-gray-300">
           <select 
-            className="border border-gray-300 rounded p-2 text-sm"
+            className="border border-gray-300 rounded p-2 text-base"
             value={chartToAdd}
             onChange={(e) => setChartToAdd(e.target.value)}
           >
@@ -219,15 +236,16 @@ export function CustomDashboard() {
         </div>
       </div>
       
-      <div className="w-full p-4">
+      <div ref={gridContainerRef} className="w-full">
         <GridLayout
           className="layout"
           layout={layout}
-          width={1200}
+          width={gridWidth}
           onLayoutChange={handleLayoutChange}
           gridConfig={{
             cols: 4,
-            rowHeight: 50
+            rowHeight: 50,
+            containerPadding: [0, 0]
           }}
           dragConfig={{
             handle: ".drag-handle"
@@ -239,7 +257,7 @@ export function CustomDashboard() {
               .join(" / ");
             return(
             <div key={item.i} className="flex flex-col h-full overflow-hidden rounded border bg-blue-50 shadow-sm">
-              <div className="drag-handle flex items-center justify-between cursor-move bg-blue-200 p-2 text-sm font-semibold">
+              <div className="drag-handle flex items-center justify-between cursor-move bg-blue-200 p-2 text-base font-semibold">
                 <span className="truncate pr-2">
                   {item.isComparison
                     ? `Compare: ${item.baseline[0]}–${item.baseline[1]} vs ${item.anomaly[0]}–${item.anomaly[1]}`
@@ -266,7 +284,7 @@ export function CustomDashboard() {
                     baseline={item.baseline} 
                     anomaly={item.anomaly} 
                     filters={item.filters || {}}
-                    onVariableClick={(variableName) => handleAddChartByLabel(variableName, item.filters)}
+                    onVariableClick={(variableName) => handleAddChartByLabel(variableName, item.filters, item.baseline, item.anomaly)}
                   />
                 ) :
                 item.chartSettings ? (
@@ -274,8 +292,9 @@ export function CustomDashboard() {
                     categoryName={item.categoryName} 
                     chartSettings={item.chartSettings}
                     filters={item.filters || {}}
-
-                    onCompare={(baseline, anomaly) => handleCompare(baseline, anomaly, item.filters)}
+                    initialBaseline={item.initialBaseline}
+                    initialAnomaly={item.initialAnomaly}
+                    onCompare={(baseline, anomaly) => handleCompare(baseline, anomaly, item.filters,)}
                   />
                 ) : (
                   <p>Content for {item.i} goes here...</p>
@@ -296,14 +315,16 @@ interface BrushingChartProps {
   chartSettings: any;
   filters: any;
   onCompare?: (baseline: [string, string], anomaly: [string, string]) => void;
+  initialBaseline?: [string, string] | null;
+  initialAnomaly?: [string, string] | null;
 }
 
-export function BrushingChart({ categoryName, chartSettings, filters, onCompare }: BrushingChartProps){
+export function BrushingChart({ categoryName, chartSettings, filters, onCompare, initialBaseline = null, initialAnomaly = null, }: BrushingChartProps){
   const [refAreaLeft, setRefAreaLeft] = useState<string | null>(null);
   const [refAreaRight, setRefAreaRight] = useState<string | null>(null);
 
-  const [baseline, setBaseline] = useState<[string, string] | null>(null);
-  const [anomaly, setAnomaly] = useState<[string, string] | null>(null);
+  const [baseline, setBaseline] = useState<[string, string] | null>(initialBaseline);
+  const [anomaly, setAnomaly] = useState<[string, string] | null>(initialAnomaly);
 
   const [chartData, setChartData] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -312,6 +333,21 @@ export function BrushingChart({ categoryName, chartSettings, filters, onCompare 
   const [seriesKeys, setSeriesKeys] = useState<string[]>([]);
 
   const [showCountry, setShowCountry] = useState(false);
+
+  const [splitBy, setSplitBy] = useState<string>("");
+
+  const splitOptions = Array.from(
+    new Map(
+      SECTIONS.flatMap((s) => s.charts)
+        .filter(
+          (c) =>
+            c.variableName &&
+            c.variableName !== chartSettings?.variableName &&
+            ["categorical", "categorical_binary"].includes(c.variableType)
+        )
+        .map((c) => [c.variableName.toLowerCase(), c])
+    ).values()
+  );
 
   useEffect(() => {
     const fetchData = async () => {
@@ -327,7 +363,8 @@ export function BrushingChart({ categoryName, chartSettings, filters, onCompare 
             body: JSON.stringify({ 
               aggregationType: chartSettings.aggregationType, 
               variableType: chartSettings.variableType, 
-              filters: filters
+              filters: filters,
+              splitBy: splitBy || undefined
             }),
           }
         );
@@ -396,7 +433,7 @@ export function BrushingChart({ categoryName, chartSettings, filters, onCompare 
     if (chartSettings?.variableName) {
       fetchData();
     }
-  }, [categoryName, chartSettings, filters, showCountry]);
+  }, [categoryName, chartSettings, filters, showCountry, splitBy]);
 
   interface ChartEvent {
     activeLabel?: string;
@@ -483,40 +520,46 @@ export function BrushingChart({ categoryName, chartSettings, filters, onCompare 
     );
   };
 
+  const availableDates = chartData.map((d) => d.YQ);
+
+  const clampRange = (range: [string, string] | null): [string, string] | null => {
+    if (!range || availableDates.length === 0) return null;
+    const [start, end] = range;
+    const inRange = availableDates.filter((d) => d >= start && d <= end);
+    if (inRange.length === 0) return null;
+    return [inRange[0], inRange[inRange.length - 1]];
+  };
+
+  const displayBaseline = clampRange(baseline);
+  const displayAnomaly = clampRange(anomaly);
+
   return (
     // userSelect: 'none' prevents accidental text highlighting while dragging
     <div className="flex flex-col" style={{ userSelect: 'none', width: '100%', height: '100%' }}> 
-      <div className="flex justify-between items-center mb-2 px-2">
-        <h3 className="text-center text-lg font-bold text-gray-700 mb-2">
-        {chartSettings?.label || "Loading..."}
-        </h3>
-
-        
+      <div className="flex justify-between items-center mb-2 px-2 gap-2">
+        <select
+        value={splitBy}
+        onChange={(e) => setSplitBy(e.target.value)}
+        className="border border-gray-300 rounded px-2 py-1 text-base text-gray-700 bg-white max-w-[160px]">
+        <option value="">Split by...</option>
+        {splitOptions.map((opt) => (
+          <option key={opt.variableName} value={opt.variableName}>
+            {opt.label}
+          </option>
+        ))}
+        </select>
 
         {/* Step-by-step instructions badge */}
-        <div className="flex items-center gap-3">
-          {baseline && !anomaly && (
-            <span className="text-xs font-bold bg-blue-100 text-blue-800 px-2 py-1 rounded animate-pulse">
-              Baseline set! Brush a second range to compare.
-            </span>
-          )}
-          {filters?.site && (
-            <label className="flex items-center gap-1.5 text-xs font-medium text-gray-600 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={showCountry}
-                onChange={(e) => setShowCountry(e.target.checked)}
-                className="rounded border-gray-300 text-blue-600 cursor-pointer"
-              />
-              Show Country
-            </label>
-          )}
-          {(baseline || anomaly) && (
-            <button onClick={handleResetBrush} className="text-xs text-red-500 hover:underline font-semibold">
-              Reset Brush
-            </button>
-          )}
-        </div>
+        {baseline && !anomaly && (
+          <span className="text-xs font-bold bg-blue-100 text-blue-800 px-2 py-1 rounded animate-pulse">
+            Baseline set! Brush a second range to compare.
+          </span>
+        )}
+        {(baseline || anomaly) && (
+          <button onClick={handleResetBrush} className="text-xs text-red-500 hover:underline font-semibold">
+            Reset Brush
+          </button>
+        )}
       </div>
 
       <div className="flex-1 w-full min-h-0 relative">
@@ -575,18 +618,29 @@ export function BrushingChart({ categoryName, chartSettings, filters, onCompare 
               )}
                
               {/* The Locked Baseline Box (Blue) */}
-              {baseline && (
-                <ReferenceArea x1={baseline[0]} x2={baseline[1]} strokeOpacity={0.8} fill="#3b82f6" fillOpacity={0.2} />
+              {displayBaseline && (
+                <ReferenceArea x1={displayBaseline[0]} x2={displayBaseline[1]} strokeOpacity={0.8} fill="#3b82f6" fillOpacity={0.2} />
               )}
 
               {/* The Locked Anomaly Box (Red) */}
-              {anomaly && (
-                <ReferenceArea x1={anomaly[0]} x2={anomaly[1]} strokeOpacity={0.8} fill="#ef4444" fillOpacity={0.2} />
+              {displayAnomaly && (
+                <ReferenceArea x1={displayAnomaly[0]} x2={displayAnomaly[1]} strokeOpacity={0.8} fill="#ef4444" fillOpacity={0.2} />
               )}
             </LineChart>
           </ResponsiveContainer>
         )}
       </div>
+    {filters?.site && (
+      <label className="flex items-center gap-1.5 text-xs font-medium text-gray-600 cursor-pointer">
+        <input
+          type="checkbox"
+          checked={showCountry}
+          onChange={(e) => setShowCountry(e.target.checked)}
+          className="rounded border-gray-300 text-blue-600 cursor-pointer"
+        />
+        Show Country
+      </label>
+      )}
     </div>
   );
 }

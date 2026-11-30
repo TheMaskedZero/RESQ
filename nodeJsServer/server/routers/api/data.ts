@@ -536,7 +536,7 @@ dataApi.post("/:categoryName/:variableName", async (req, res) => {
     /**
      * Filters and processes data based on the request parameters, then sends the response.
      */
-    const getAndSendData = async <T extends string>(categoryName: string, variableName: string, aggregationType: T, variableType: string, filters?: SectionModule.Filters) => {
+    const getAndSendData = async <T extends string>(categoryName: string, variableName: string, aggregationType: T, variableType: string, filters?: SectionModule.Filters, splitBy?: string) => {
         if (!Object.keys(supportedDataOperations).includes(aggregationType.toLowerCase())) return res.status(400).json({ error: "Invalid aggregationType parameter!" });
         if (!(supportedDataOperations[aggregationType] ?? []).includes(variableType.toLowerCase())) return res.status(400).json({ error: "Invalid variableType parameter!" });
         
@@ -668,6 +668,49 @@ dataApi.post("/:categoryName/:variableName", async (req, res) => {
             return datasets;
         };
 
+        // If splitBy is set, map each patient (subject_id) to their category value
+        const subjectSplitMap = new Map<string, string>();
+        if (splitBy) {
+            for (const row of allData) {
+                if (row.variable.toLowerCase() === splitBy.toLowerCase() && row.Value !== "") {
+                    subjectSplitMap.set(row.subject_id, row.Value.trim());
+                }
+            }
+        }
+
+        const splitValues = splitBy
+            ? Array.from(
+                new Set(
+                    filteredData
+                        .map((d) => subjectSplitMap.get(d.subject_id))
+                        .filter((v): v is string => Boolean(v))
+                )
+            ).sort()
+            : [];
+
+        const addDatasetsForLocation = (
+            data: Result[],
+            labelPrefix: string,
+            percentageKeys?: string[]
+            ) => {
+            if (!splitBy || splitValues.length === 0) {
+                datasets.push(...buildDatasetForFilter(data, labelPrefix, aggregationType, labels, percentageKeys));
+                return;
+            }
+
+            splitValues.forEach((splitVal) => {
+                const subset = data.filter((d) => subjectSplitMap.get(d.subject_id) === splitVal);
+                const built = buildDatasetForFilter(subset, labelPrefix, aggregationType, labels, percentageKeys);
+                built.forEach((ds) => {
+                    ds.label =
+                        aggregationType.toLowerCase() === "percentage"
+                            ? ds.label.replace(`${labelPrefix} - `, `${labelPrefix} - ${splitVal}: `)
+                            : `${labelPrefix} - ${splitVal}`;
+                });
+                datasets.push(...built);
+            });
+        };
+
         // Perform the specified aggregation
         labels = Object.keys(groupedByYearQuarter).sort();
 
@@ -675,16 +718,16 @@ dataApi.post("/:categoryName/:variableName", async (req, res) => {
             case "median":
             case "mean":
             case "count":
-                if (filters?.country) datasets.push(...buildDatasetForFilter(filteredByCountry, `Country: ${filters.country}`, aggregationType, labels ));
-                if (filters?.site) datasets.push(...buildDatasetForFilter(filteredBySite, `Hospital: ${filters.site}`, aggregationType, labels ));
+                if (filters?.country) addDatasetsForLocation(filteredByCountry, `Country: ${filters.country}`);
+                if (filters?.site) addDatasetsForLocation(filteredBySite, `Hospital: ${filters.site}`);
                 break;
             case "percentage":
                 const percentageKeys = variableType.toLowerCase() === "categorical"
                     ? Array.from(new Set(filteredData.map(d => d.Value))).sort()
                     : ["1"];
 
-                if (filters?.country) datasets.push(...buildDatasetForFilter(filteredByCountry, `Country: ${filters.country}`, aggregationType, labels, percentageKeys ));
-                if (filters?.site) datasets.push(...buildDatasetForFilter(filteredBySite, `Hospital: ${filters.site}`, aggregationType, labels, percentageKeys ));
+                if (filters?.country) addDatasetsForLocation(filteredByCountry, `Country: ${filters.country}`, percentageKeys );
+                if (filters?.site) addDatasetsForLocation(filteredBySite, `Hospital: ${filters.site}`, percentageKeys );
                 break;
         }
 
@@ -758,7 +801,7 @@ dataApi.post("/:categoryName/:variableName", async (req, res) => {
     if (!req.body.variableType) return res.status(400).json({ error: "Variable type parameter is required!" });
     if (typeof req.body.variableType !== "string") return res.status(500).json({ error: "An error as occured with the request!" });
 
-    getAndSendData(req.params.categoryName, req.params.variableName, req.body.aggregationType, req.body.variableType, req.body.filters);
+    getAndSendData(req.params.categoryName, req.params.variableName, req.body.aggregationType, req.body.variableType, req.body.filters, req.body.splitBy);
 });
 
 /**
