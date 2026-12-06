@@ -2,11 +2,9 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import GridLayout from "react-grid-layout";
-//import { ChartClient } from "@/components/chart-client";
-//import { WebSocketContext } from '@/components/contexts/WebSocketContext';
-import { Select } from "@/components/inputs/select";
 import { tempCoutriesWithSites } from "@/data/temp-coutries-sites";
 import { SECTIONS } from "@/data/sections";
+import { getDeltaColorClass } from "@/data/variable-polarity";
 
 import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
@@ -107,7 +105,7 @@ export function CustomDashboard() {
   };
 
   const handleAddBox = () => {
-    if (!chartToAdd) return;
+    if (!chartToAdd || !country) return;
 
     const selectedChartData = availableCharts.find(c => c.value === chartToAdd)
     if (!selectedChartData) return;
@@ -127,7 +125,7 @@ export function CustomDashboard() {
     setLayout([...layout, newBox]);
   };
 
-  const handleCompare = (baseline: [string, string], anomaly: [string, string], boxFilters: any) => {
+  const handleCompare = (baseline: [string, string], anomaly: [string, string], boxFilters: any, sourceChart?: any) => {
     const newId = `comparison-${Date.now()}`;
     
     const newBox = {
@@ -138,7 +136,9 @@ export function CustomDashboard() {
       isComparison: true, // A flag so we know this isn't a standard chart
       baseline: baseline,
       anomaly: anomaly,
-      filters: boxFilters || {}
+      filters: boxFilters || {},
+      sourceVariable: sourceChart?.variableName,
+      sourceLabel: sourceChart?.label
     };
 
     setLayout([...layout, newBox]);
@@ -184,35 +184,71 @@ export function CustomDashboard() {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 p-4">
-      <div className="sticky top-20 z-40 mb-4 flex items-center justify-between w-full bg-white p-4 rounded-lg shadow-sm border border-gray-200">
+    <div className="w-full max-w-[1600px] min-h-screen bg-gray-50 p-4">
+      <div className="sticky top-20 z-40 mx-auto mb-4 flex items-center justify-between w-full max-w-[1200px] bg-white p-4 rounded-lg shadow-sm border border-gray-200">
         <div className="flex items-center gap-4 flex-1">
-          <span className="text-blue-600 font-bold">Filters:</span>
-          
-          <div className="w-[200px]">
-            <Select 
-              value={country} 
-              onChange={handleCountryChange} 
-              onChangeHandleValueChange={true} 
-              placeholder="All countries" 
-              options={countryOptionsList} 
-            />
+          <div>
+            <h3>Country</h3>
+            <div className="relative">
+              <select
+                className="w-full border border-gray-300 rounded pl-2 pr-10 py-1 text-base bg-white"
+                value={country || ""}
+                onChange={(e) => handleCountryChange(e.target.value)}
+              >
+                <option value="">Select country</option>
+                {countryOptionsList.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              {country && (
+                <button
+                  type="button"
+                  onClick={() => handleCountryChange("")}
+                  className="absolute right-6 top-1/2 -translate-y-1/2 text-gray-400 hover:text-red-500 text-xs font-bold px-1"
+                  title="Clear selection"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
           </div>
-          
-          <div className="w-[200px]">
-            <Select 
-              value={site} 
-              onChange={handleSiteChange} 
-              onChangeHandleValueChange={true} 
-              placeholder="All hospitals" 
-              options={siteOptions} 
-            />
+
+          <div>
+            <h3>Hospital</h3>
+            <div className="relative">
+              <select
+                className="w-full border border-gray-300 rounded pl-2 pr-10 py-1 text-base bg-white"
+                value={site || ""}
+                onChange={(e) => handleSiteChange(e.target.value)}
+              >
+                <option value="">All hospitals</option>
+                {siteOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              {site && (
+                <button
+                  type="button"
+                  onClick={() => handleSiteChange("")}
+                  className="absolute right-6 top-1/2 -translate-y-1/2 text-gray-400 hover:text-red-500 text-xs font-bold px-1"
+                  title="Clear selection"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 border-l pl-4 ml-4 border-gray-300">
+        <div className="flex items-end gap-2 border-l pl-4 ml-4 border-gray-300">
+          <div>
+          <h3>Variables</h3>
           <select 
-            className="border border-gray-300 rounded p-2 text-base"
+            className="border border-gray-300 rounded px-2 py-1 text-base"
             value={chartToAdd}
             onChange={(e) => setChartToAdd(e.target.value)}
           >
@@ -223,12 +259,12 @@ export function CustomDashboard() {
               </option>
             ))}
           </select>
-          
+          </div>
           <button
             onClick={handleAddBox}
-            disabled={!chartToAdd}
+            disabled={!chartToAdd || !country}
             className={`rounded px-4 py-2 font-bold text-white transition-colors ${
-              chartToAdd ? "bg-blue-600 hover:bg-blue-700" : "bg-gray-400 cursor-not-allowed"
+              chartToAdd && country ? "bg-blue-600 hover:bg-blue-700" : "bg-gray-400 cursor-not-allowed"
             }`}
           >
             + Add Box
@@ -256,18 +292,32 @@ export function CustomDashboard() {
               .filter(Boolean)
               .join(" / ");
             return(
-            <div key={item.i} className="flex flex-col h-full overflow-hidden rounded border bg-blue-50 shadow-sm">
-              <div className="drag-handle flex items-center justify-between cursor-move bg-blue-200 p-2 text-base font-semibold">
-                <span className="truncate pr-2">
-                  {item.isComparison
-                    ? `Compare: ${item.baseline[0]}–${item.baseline[1]} vs ${item.anomaly[0]}–${item.anomaly[1]}`
-                    : item.chartSettings?.label || `Box ID: ${item.i}`}
-                    {locationLabel && (
-                    <span className="ml-2 rounded bg-blue-300/70 px-1.5 py-0.5 text-xs font-normal text-blue-900">
-                      {locationLabel}
+            <div key={item.i} className="flex flex-col h-full overflow-visible hover:z-30 rounded border bg-white shadow-sm">
+              <div className="drag-handle flex items-center justify-between cursor-move bg-blue-200 p-2 text-base rounded-t">
+                {item.isComparison ? (
+                    <div className="flex items-start gap-2 pr-2 leading-snug">
+                      <span>Compare:</span>
+                      <div className="flex flex-col text-base">
+                        <span>{item.baseline[0]}–{item.baseline[1]}</span>
+                        <span>{item.anomaly[0]}–{item.anomaly[1]}</span>
+                      </div>
+                      {locationLabel && (
+                        <span className="rounded bg-blue-300/70 px-1.5 py-0.5 text-xs font-normal text-blue-900">
+                          {locationLabel}
+                        </span>
+                      )}
+                    </div>
+                  ) : (
+                    <span className="truncate pr-2">
+                      {item.chartSettings?.label || `Box ID: ${item.i}`}
+                      {locationLabel && (
+                        <span className="ml-2 rounded bg-blue-300/70 px-1.5 py-0.5 text-xs font-normal text-blue-900">
+                          {locationLabel}
+                        </span>
+                      )}
                     </span>
-                  )}
-                </span>
+                  )
+                }
 
                 <button
                   onMouseDown={(e) => e.stopPropagation()}
@@ -278,12 +328,14 @@ export function CustomDashboard() {
                 </button>
               </div>
 
-              <div className="flex-1 p-4 overflow-hidden" onMouseDown={(e) => e.stopPropagation()}>
+              <div className={`flex-1 p-4 ${item.isComparison ? "overflow-hidden" : "overflow-visible"}`} onMouseDown={(e) => e.stopPropagation()}>
                 {item.isComparison ? (
                   <ComparisonTable 
                     baseline={item.baseline} 
                     anomaly={item.anomaly} 
                     filters={item.filters || {}}
+                    sourceVariable={item.sourceVariable}
+                    sourceLabel={item.sourceLabel}
                     onVariableClick={(variableName) => handleAddChartByLabel(variableName, item.filters, item.baseline, item.anomaly)}
                   />
                 ) :
@@ -294,7 +346,7 @@ export function CustomDashboard() {
                     filters={item.filters || {}}
                     initialBaseline={item.initialBaseline}
                     initialAnomaly={item.initialAnomaly}
-                    onCompare={(baseline, anomaly) => handleCompare(baseline, anomaly, item.filters,)}
+                    onCompare={(baseline, anomaly) => handleCompare(baseline, anomaly, item.filters, item.chartSettings)}
                   />
                 ) : (
                   <p>Content for {item.i} goes here...</p>
@@ -583,6 +635,7 @@ export function BrushingChart({ categoryName, chartSettings, filters, onCompare,
               <XAxis dataKey="YQ" />
               <YAxis />
               <Tooltip
+                allowEscapeViewBox={{ x: false, y: true }}
                 formatter={(value: any) =>
                   typeof value === "number" ? Number(value.toFixed(3)) : value
                 }
@@ -603,10 +656,10 @@ export function BrushingChart({ categoryName, chartSettings, filters, onCompare,
                     type="monotone"
                     dataKey={key}
                     stroke={color}
-                    strokeOpacity={isFaded ? 0.4 : 1}
+                    strokeOpacity={isFaded ? 0.8 : 1}
                     strokeDasharray={isFaded ? "5 5" : undefined}
                     strokeWidth={isFaded ? 1.5 : 2}
-                    dot={isFaded ? { r: 2, fillOpacity: 0.4, strokeOpacity: 0.4 } : { r: 3 }}
+                    dot={isFaded ? { r: 2, fillOpacity: 0.75, strokeOpacity: 0.75 } : { r: 3 }}
                     connectNulls={false}
                   />
                 );
@@ -630,17 +683,20 @@ export function BrushingChart({ categoryName, chartSettings, filters, onCompare,
           </ResponsiveContainer>
         )}
       </div>
-    {filters?.site && (
-      <label className="flex items-center gap-1.5 text-xs font-medium text-gray-600 cursor-pointer">
-        <input
-          type="checkbox"
-          checked={showCountry}
-          onChange={(e) => setShowCountry(e.target.checked)}
-          className="rounded border-gray-300 text-blue-600 cursor-pointer"
-        />
-        Show Country
-      </label>
-      )}
+      <div className="flex items-center gap-16">
+        {filters?.site && (
+          <label className="flex items-center gap-1.5 text-xs font-medium text-gray-600 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={showCountry}
+              onChange={(e) => setShowCountry(e.target.checked)}
+              className="rounded border-gray-300 text-blue-600 cursor-pointer"
+            />
+            Show Country
+          </label>
+          )}
+          <h3 className="text-sm">Click and drag to start brushing KPI</h3>
+      </div>
     </div>
   );
 }
@@ -649,10 +705,12 @@ interface ComparisonTableProps {
   baseline: [string, string];
   anomaly: [string, string];
   filters: any;
+  sourceVariable?: string;
+  sourceLabel?: string;
   onVariableClick?: (variableName: string) => void;
 }
 
-export function ComparisonTable({ baseline, anomaly, filters, onVariableClick }: ComparisonTableProps) {
+export function ComparisonTable({ baseline, anomaly, filters, sourceVariable, sourceLabel, onVariableClick }: ComparisonTableProps) {
   const [data, setData] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(false);
 
@@ -676,7 +734,8 @@ export function ComparisonTable({ baseline, anomaly, filters, onVariableClick }:
         ).map(chart => ({
           label: chart.label,
           variableName: chart.variableName,
-          variableType: chart.variableType
+          variableType: chart.variableType,
+          aggregationType: chart.aggregationType
         }));
 
         // Send them along with the dates and filters
@@ -710,6 +769,41 @@ export function ComparisonTable({ baseline, anomaly, filters, onVariableClick }:
     fetchComparisonData();
   }, [baseline, anomaly, filters]);
 
+  const sourceRow = data.find(
+  (row) =>
+    (sourceVariable && row.variableName?.toLowerCase() === sourceVariable.toLowerCase()) ||
+    (sourceLabel && row.variable === sourceLabel)
+  );
+
+  // Preserve the exact order from SECTIONS (matching the Variables dropdown)
+  const orderedVars = Array.from(
+    new Set(
+      SECTIONS
+        .filter((s) => s.categoryName !== "angel_awards")
+        .flatMap((s) => s.charts)
+        .filter((c) => c.variableName && c.variableName.trim() !== "")
+        .map((c) => c.variableName.toLowerCase())
+    )
+  );
+
+  const orderMap = new Map(orderedVars.map((name, idx) => [name, idx]));
+  const sourceIdx = sourceVariable ? orderMap.get(sourceVariable.toLowerCase()) : undefined;
+
+  // Exclude the brushed variable from the main list since it's already pinned at the top
+  const otherRows = data.filter(
+    (row) => !sourceVariable || row.variableName?.toLowerCase() !== sourceVariable.toLowerCase()
+  );
+
+  const beforeRows =
+    sourceIdx !== undefined
+      ? otherRows.filter((row) => (orderMap.get(row.variableName?.toLowerCase()) ?? Infinity) < sourceIdx)
+      : otherRows;
+
+  const afterRows =
+    sourceIdx !== undefined
+      ? otherRows.filter((row) => (orderMap.get(row.variableName?.toLowerCase()) ?? -1) > sourceIdx)
+      : [];
+
   if (isLoading) {
     return (
       <div className="w-full h-full flex items-center justify-center">
@@ -718,54 +812,101 @@ export function ComparisonTable({ baseline, anomaly, filters, onVariableClick }:
     );
   }
 
+  const renderRow = (row: any, i: number) => (
+    <tr
+      key={`${row.variableName}-${i}`}
+      onClick={() => onVariableClick?.(row.variableName)}
+      className="border-b hover:bg-blue-50 cursor-pointer transition-colors"
+      title="Click to open chart"
+    >
+      <td className="p-2 font-medium text-blue-700 hover:underline">
+        {row.variable}
+      </td>
+      <td className="px-3 py-2 text-xs font-medium whitespace-nowrap">
+        <span className={getDeltaColorClass(row.variableName, row.direction, row.delta)}>
+          {row.delta || "—"}
+        </span>
+      </td>
+      <td
+        title={row.testType ? `${row.testType} (n = ${row.baseN} vs ${row.anomN})` : undefined}
+        className={`p-2 font-bold ${row.pValue < 0.05 ? "text-green-600" : "text-gray-500"}`}
+      >
+        {row.pValue.toFixed(3)}
+      </td>
+    </tr>
+  );
+
   return (
     <div className="flex flex-col h-full w-full">
-      <div className="flex justify-between items-center mb-4">
-        <h3 className="text-lg font-bold text-red-600">Anomaly Drill-Down</h3>
-        <div className="text-sm text-gray-600 space-x-4">
-          <span><strong>Baseline:</strong> {baseline[0]} - {baseline[1]}</span>
-          <span><strong>Spike:</strong> {anomaly[0]} - {anomaly[1]}</span>
+      {sourceLabel && (
+      <div className="mb-3 flex items-center justify-between gap-2 rounded border border-blue-200 bg-blue-50/70 px-3 py-2 text-sm">
+        <div className="min-w-0">
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-blue-700">
+            Brushed Variable
+          </div>
+          <div className="font-semibold text-gray-900 truncate">{sourceLabel}</div>
         </div>
+
+        {sourceRow ? (
+          <div className="flex items-center gap-3 shrink-0">
+            <h3>Delta</h3>
+            <span className={`text-xs font-medium ${getDeltaColorClass(sourceRow.variableName, sourceRow.direction, sourceRow.delta)}`}>
+              {sourceRow.delta || "—"}
+            </span>
+            <span
+              title={sourceRow.testType ? `${sourceRow.testType} (n = ${sourceRow.baseN} vs ${sourceRow.anomN})` : undefined}
+              className={`font-bold text-xs px-2 py-0.5 rounded ${
+                sourceRow.pValue < 0.05
+                  ? "bg-green-100 text-green-700"
+                  : "bg-gray-200 text-gray-600"
+              }`}
+            >
+              p = {sourceRow.pValue.toFixed(3)}
+            </span>
+          </div>
+        ) : (
+          <span className="text-xs text-gray-500 shrink-0">Not significant / no data</span>
+        )}
       </div>
+      )}
 
       <div className="flex-1 overflow-auto">
         <table className="w-full text-sm text-left border-collapse">
           <thead className="bg-gray-100 sticky top-0">
             <tr>
               <th className="p-2 border-b">Variable</th>
-              <th className="p-2" border-b>Change (Delta)</th>
+              <th className="p-2 border-b">Change (Delta)</th>
               <th className="p-2 border-b whitespace-nowrap">P-Value</th>
             </tr>
           </thead>
           <tbody>
-            {data.map((row, i) => (
-              <tr 
-                key={i} 
-                onClick={() => onVariableClick?.(row.variableName)}
-                className="border-b hover:bg-blue-50 cursor-pointer transition-colors"
-                title="Click to open chart"
-              >
-                <td className="p-2 font-medium text-blue-700 hover:underline">
-                  {row.variable}
-                </td>
-                <td className="px-3 py-2 text-xs font-medium whitespace-nowrap">
-                  <span
-                    className={
-                      row.direction === "up"
-                        ? "text-emerald-600"
-                        : row.direction === "down"
-                        ? "text-rose-600"
-                        : "text-gray-500"
-                    }
-                  >
-                    {row.delta || "—"}
-                  </span>
-                </td>
-                <td className={`p-2 font-bold ${row.pValue < 0.05 ? 'text-green-600' : 'text-gray-500'}`}>
-                  {row.pValue.toFixed(3)}
-                </td>
-              </tr>
-            ))}
+            {sourceIdx !== undefined ? (
+              <>
+                {beforeRows.length > 0 && (
+                  <>
+                    <tr className="bg-amber-50 border-y border-amber-200">
+                      <td colSpan={3} className="px-2 py-1 text-xs font-bold uppercase tracking-wide text-amber-800">
+                        ↑ Upstream / Prior Factors ({beforeRows.length})
+                      </td>
+                    </tr>
+                    {beforeRows.map(renderRow)}
+                  </>
+                )}
+
+                {afterRows.length > 0 && (
+                  <>
+                    <tr className="bg-purple-50 border-y border-purple-200">
+                      <td colSpan={3} className="px-2 py-1 text-xs font-bold uppercase tracking-wide text-purple-800">
+                        ↓ Downstream / Subsequent Variables ({afterRows.length})
+                      </td>
+                    </tr>
+                    {afterRows.map(renderRow)}
+                  </>
+                )}
+              </>
+            ) : (
+              data.map(renderRow)
+            )}
           </tbody>
         </table>
       </div>

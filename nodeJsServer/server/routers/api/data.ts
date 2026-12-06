@@ -178,6 +178,51 @@ dataApi.post("/compare", async (req, res) => {
             return 2 * (1 - jStat.studentt.cdf(Math.abs(t), df));
         }
 
+        function mannWhitneyU(sample1: number[], sample2: number[]): number {
+            const n1 = sample1.length;
+            const n2 = sample2.length;
+            if (n1 < 2 || n2 < 2) return 1;
+
+            const combined = [
+                ...sample1.map(v => ({ v, group: 1 })),
+                ...sample2.map(v => ({ v, group: 2 })),
+            ].sort((a, b) => a.v - b.v);
+
+            let r1 = 0;
+            let tieCorrection = 0;
+            let i = 0;
+
+            while (i < combined.length) {
+                let j = i;
+                while (j + 1 < combined.length && combined[j + 1].v === combined[i].v) {
+                    j++;
+                }
+                const avgRank = (i + j) / 2 + 1;
+                const tieCount = j - i + 1;
+                if (tieCount > 1) {
+                    tieCorrection += Math.pow(tieCount, 3) - tieCount;
+                }
+                for (let k = i; k <= j; k++) {
+                    if (combined[k].group === 1) r1 += avgRank;
+                }
+                i = j + 1;
+            }
+
+            const u1 = r1 - (n1 * (n1 + 1)) / 2;
+            const u2 = n1 * n2 - u1;
+            const u = Math.min(u1, u2);
+
+            const n = n1 + n2;
+            const mu = (n1 * n2) / 2;
+            const sigma = Math.sqrt(
+                ((n1 * n2) / 12) * (n + 1 - tieCorrection / (n * (n - 1)))
+            );
+
+            if (sigma === 0) return 1;
+            const z = Math.abs(u - mu) / sigma;
+            return 2 * (1 - jStat.normal.cdf(z, 0, 1));
+        }
+
         function chiSquareTest(sample1: string[], sample2: string[]): number | null {
             const n1 = sample1.length;
             const n2 = sample2.length;
@@ -230,29 +275,40 @@ dataApi.post("/compare", async (req, res) => {
             let pValue: number | null = null;
             let delta = "—";
             let direction: "up" | "down" | "neutral" = "neutral";
+            let testType = "";
+            let baseN = 0;
+            let anomN = 0;
 
             if (variable.variableType === "quantitative") {
                 const baseValues = baseRows.map(d => Number(d.Value)).filter(v => !isNaN(v));
                 const anomValues = anomRows.map(d => Number(d.Value)).filter(v => !isNaN(v));
 
                 if (baseValues.length < 2 || anomValues.length < 2) continue;
-                pValue = tTest(baseValues, anomValues);
 
-                // Quantitative Delta (Baseline Mean → Anomaly Mean)
-                const mean1 = baseValues.reduce((a, b) => a + b, 0) / baseValues.length;
-                const mean2 = anomValues.reduce((a, b) => a + b, 0) / anomValues.length;
-                const diff = mean2 - mean1;
+                baseN = baseValues.length;
+                anomN = anomValues.length;
+
+                const isMedian = variable.aggregationType?.toLowerCase() === "median";
+                pValue = isMedian ? mannWhitneyU(baseValues, anomValues) : tTest(baseValues, anomValues);
+                testType = isMedian ? "Mann-Whitney U" : "Welch's t-test";
+
+                const stat1 = isMedian ? median([...baseValues]) : mean(baseValues);
+                const stat2 = isMedian ? median([...anomValues]) : mean(anomValues);
+                const diff = stat2 - stat1;
                 const sign = diff > 0 ? "+" : "";
 
-                delta = `${mean1.toFixed(1)} → ${mean2.toFixed(1)} (${sign}${diff.toFixed(1)})`;
+                delta = `${stat1.toFixed(1)} → ${stat2.toFixed(1)} (${sign}${diff.toFixed(1)})`;
                 direction = diff > 0 ? "up" : diff < 0 ? "down" : "neutral";
-
             } else if (variable.variableType === "categorical" || variable.variableType === "categorical_binary") {
                 const baseValues = baseRows.map(d => d.Value.trim());
                 const anomValues = anomRows.map(d => d.Value.trim());
 
                 if (baseValues.length < 2 || anomValues.length < 2) continue;
+
+                baseN = baseValues.length;
+                anomN = anomValues.length;
                 pValue = chiSquareTest(baseValues, anomValues);
+                testType = "Chi-Square";
 
                 // Categorical Delta (biggest percentage-point shift)
                 const baseCounts: Record<string, number> = {};
@@ -281,7 +337,7 @@ dataApi.post("/compare", async (req, res) => {
 
                 if (topCategory) {
                     const sign = maxShift > 0 ? "+" : "";
-                    delta = `${topCategory}: ${topBasePct.toFixed(0)}% → ${topAnomPct.toFixed(0)}% (${sign}${maxShift.toFixed(1)} pp)`;
+                    delta = `${topCategory}: ${topBasePct.toFixed(0)}% → ${topAnomPct.toFixed(0)}% (${sign}${maxShift.toFixed(1)} %p)`;
                     direction = maxShift > 0 ? "up" : maxShift < 0 ? "down" : "neutral";
                 }
             }
@@ -290,9 +346,12 @@ dataApi.post("/compare", async (req, res) => {
                 results.push({
                     variable: variable.label,
                     variableName: variable.variableName,
-                    pValue: pValue,
-                    delta: delta,
-                    direction: direction
+                    pValue,
+                    delta,
+                    direction,
+                    testType,
+                    baseN,
+                    anomN,
                 });
             }
         }

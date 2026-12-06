@@ -18,7 +18,7 @@ export default async function ChatPage() {
     return (
         <WebSocketProvider>
             <div className="w-full flex-grow flex justify-center gap-[30px] px-[20px] py-[50px] overflow-x-clip">
-                <div className="flex flex-col items-center gap-[10px]">
+                <div className="w-full flex flex-col items-center gap-[10px]">
                     <CustomDashboard />
                 </div>
             </div>
