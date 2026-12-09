@@ -624,7 +624,7 @@ export function BrushingChart({ categoryName, chartSettings, filters, onCompare,
 
         {/* Step-by-step instructions badge */}
         {baseline && !anomaly && (
-          <span className="text-xs font-bold bg-blue-100 text-blue-800 px-2 py-1 rounded animate-pulse">
+          <span className="text-xs font-bold text-red-500 px-2 py-1 rounded animate-pulse">
             Baseline set! Brush a second range to compare.
           </span>
         )}
