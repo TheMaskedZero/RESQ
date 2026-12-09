@@ -298,8 +298,8 @@ export function CustomDashboard() {
                     <div className="flex items-start gap-2 pr-2 leading-snug">
                       <span>Compare:</span>
                       <div className="flex flex-col text-base">
-                        <span>{item.baseline[0]}–{item.baseline[1]}</span>
-                        <span>{item.anomaly[0]}–{item.anomaly[1]}</span>
+                        <span className="font-semibold text-[#3b82f6]">{item.baseline[0]}–{item.baseline[1]}</span>
+                        <span className="font-semibold text-[#ec7615]">{item.anomaly[0]}–{item.anomaly[1]}</span>
                       </div>
                       {locationLabel && (
                         <span className="rounded bg-blue-300/70 px-1.5 py-0.5 text-xs font-normal text-blue-900">
@@ -572,6 +572,27 @@ export function BrushingChart({ categoryName, chartSettings, filters, onCompare,
     );
   };
 
+  const renderTooltip = ({ active, payload, label }: any) => {
+  if (!active || !payload || payload.length === 0) return null;
+
+  return (
+    <div className="rounded border border-gray-300 bg-white px-3 py-2 text-sm shadow-md">
+      <p className="mb-1 font-semibold text-gray-800">{label}</p>
+      {payload.map((entry: any) => (
+        <p key={entry.dataKey} style={{ color: entry.color }} className="text-xs">
+          {entry.name}:{" "}
+          {typeof entry.value === "number"
+            ? Number(entry.value.toFixed(3))
+            : entry.value}
+        </p>
+      ))}
+      <p className="mt-1.5 border-t border-gray-200 pt-1 text-[11px] italic text-gray-500">
+        Click and drag to brush KPI
+      </p>
+    </div>
+  );
+};
+
   const availableDates = chartData.map((d) => d.YQ);
 
   const clampRange = (range: [string, string] | null): [string, string] | null => {
@@ -635,10 +656,8 @@ export function BrushingChart({ categoryName, chartSettings, filters, onCompare,
               <XAxis dataKey="YQ" />
               <YAxis />
               <Tooltip
+                content={renderTooltip}
                 allowEscapeViewBox={{ x: false, y: true }}
-                formatter={(value: any) =>
-                  typeof value === "number" ? Number(value.toFixed(3)) : value
-                }
                 wrapperStyle={{ zIndex: 50 }}
               />
               <Legend content={renderLegend} />
@@ -677,7 +696,7 @@ export function BrushingChart({ categoryName, chartSettings, filters, onCompare,
 
               {/* The Locked Anomaly Box (Red) */}
               {displayAnomaly && (
-                <ReferenceArea x1={displayAnomaly[0]} x2={displayAnomaly[1]} strokeOpacity={0.8} fill="#ef4444" fillOpacity={0.2} />
+                <ReferenceArea x1={displayAnomaly[0]} x2={displayAnomaly[1]} strokeOpacity={0.8} fill="#ec7615" fillOpacity={0.2} />
               )}
             </LineChart>
           </ResponsiveContainer>
@@ -695,7 +714,6 @@ export function BrushingChart({ categoryName, chartSettings, filters, onCompare,
             Show Country
           </label>
           )}
-          <h3 className="text-sm">Click and drag to start brushing KPI</h3>
       </div>
     </div>
   );
